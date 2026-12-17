@@ -29,11 +29,11 @@ A small Windows tool that runs [Eric Zimmerman's forensic tools](https://ericzim
 1. Download the ZIP of the latest release from the [Releases page](https://github.com/MrVergilChair/ez-triage/releases) (for example `EZTriage-1.2.0.zip`). A release is a fixed, tested version, so every case runs the same code.
 2. Check it against the SHA-256 in the release notes before you use it:
    ```powershell
-   (Get-FileHash .\EZTriage-1.2.0.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\EZTriage-1.2.2.zip -Algorithm SHA256).Hash
    ```
    Do not use the ZIP if the hash differs.
 3. Right-click the ZIP, choose **Properties**, tick **Unblock**, then extract it. This stops Windows warning about every file.
-4. Double-click **`Start-EZTriage.cmd`**.
+4. Double-click **`Start-EZTriage.cmd`** and click **Yes** when Windows asks for administrator rights. Reading a mounted drive's `$MFT` and `$J` needs them. Click **No** and EZ Triage still opens without them, which is fine for KAPE and Velociraptor collections. To never be asked, start it with `EZTriage.ps1 -NoAdmin`.
 
 The version is shown at the bottom right of the window and recorded in every run record, so a case can always be tied to the release it was processed with. (**Code > Download ZIP** or `git clone` gets the latest development code instead of a release.)
 
@@ -215,7 +215,7 @@ Settings (tools folder, last selection, options) are saved in `%APPDATA%\EZTriag
 ## Troubleshooting
 
 - **AppCompatCacheParser says the ShimCache value is incomplete.** The SYSTEM hive was copied from a live system while Windows was rewriting that value. The rest of the hive is fine. Collect again, or use a KAPE copy.
-- **MFTECmd on a mounted drive.** `$MFT`, `$J` and the other NTFS system files are hidden on a drive letter, so on an NTFS drive (`F:\`) EZ Triage adds them itself and MFTECmd reads them straight from the volume. That needs EZ Triage to run as administrator (right-click `Start-EZTriage.cmd`, Run as administrator). `$J` is offered only when the drive has a USN journal; data drives often have none. The case folder defaults to `Desktop\EZTriage Cases`, not the evidence drive.
+- **MFTECmd on a mounted drive.** `$MFT`, `$J` and the other NTFS system files are hidden on a drive letter, so on an NTFS drive (`F:\`) EZ Triage adds them itself and MFTECmd reads them straight from the volume. That needs administrator rights: EZ Triage asks for them when it starts, so if you clicked No, close it, start it again and click Yes. `$J` is offered only when the drive has a USN journal; data drives often have none. The case folder defaults to `Desktop\EZTriage Cases`, not the evidence drive.
 - **Disk images (E01, VHDX, VMDK)** are not read directly. Mount them first and point EZ Triage at the drive letter.
 - **".NET 10 runtime NOT found"** (or another version). Install that .NET Runtime from Microsoft, or use the EZ Tools build that matches the runtime you have.
 - **"...found, but only the ARM64 version"** (Windows on ARM). Install the x64 .NET Runtime of that version as well. It installs next to the ARM64 one, in `C:\Program Files\dotnet\x64`.

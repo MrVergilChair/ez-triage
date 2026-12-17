@@ -5,7 +5,7 @@
 
 $script:ModuleRoot = Split-Path -Parent $PSScriptRoot
 $script:ModuleFile = $PSCommandPath
-$script:EngineVersion = '1.2.1'   # the one place the version is set
+$script:EngineVersion = '1.2.2'   # the one place the version is set
 
 #region Tool catalog
 
@@ -343,7 +343,7 @@ function Open-EztEvidence {
         if ($rootIsVolume -or -not $ev.Volumes.Count) { $live = Add-EztLiveNtfsFiles $ev }
         if ($live -and -not $ev.Volumes.Count) { $ev.Volumes = @(Find-EztVolumes $ev) }
         if ($live -and -not (Test-EztElevated)) {
-            $ev.Warnings += 'MFTECmd reads $MFT and $J straight from the drive, which needs EZ Triage to run as administrator.'
+            $ev.Warnings += 'MFTECmd reads $MFT and $J straight from the drive, which needs administrator rights. Restart EZ Triage and click Yes when Windows asks.'
         } elseif (-not $live) {
             $ev.Warnings += 'NTFS system files ($MFT, $J) are hidden on a mounted drive. Collect them with KAPE if MFTECmd shows not found.'
         }

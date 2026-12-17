@@ -7,7 +7,8 @@
 param(
     [string]$ToolsPath,   # optional: preselect the EZ Tools folder
     [string]$Evidence,    # optional: open this collection on start
-    [string]$CaseDir      # optional: case folder (default: next to the evidence)
+    [string]$CaseDir,     # optional: case folder (default: next to the evidence)
+    [switch]$NoAdmin      # optional: do not ask for administrator rights on start
 )
 $ErrorActionPreference = 'Stop'
 $AppRoot = $PSScriptRoot
@@ -27,11 +28,28 @@ trap {
 
 Import-Module $EnginePath -Force
 
-if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
-    $relaunch = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$PSCommandPath`"")
-    foreach ($kv in $PSBoundParameters.GetEnumerator()) { $relaunch += @("-$($kv.Key)", "`"$($kv.Value)`"") }
-    Start-Process powershell.exe -ArgumentList $relaunch
-    return
+# Relaunch when needed: WPF needs an STA thread, and reading a mounted drive's $MFT/$J
+# (and locked files) needs administrator rights. The elevated copy gets -NoAdmin so it
+# never loops. If the UAC prompt is declined, EZ Triage carries on without admin rights.
+$needSta = [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'
+$needAdmin = -not $NoAdmin -and -not (Test-EztElevated)
+if ($needSta -or $needAdmin) {
+    $relaunch = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (Format-EztArg $PSCommandPath))
+    foreach ($kv in $PSBoundParameters.GetEnumerator()) {
+        if ($kv.Key -eq 'NoAdmin') { continue }
+        $relaunch += @("-$($kv.Key)", (Format-EztArg ([string]$kv.Value)))
+    }
+    if ($needAdmin) {
+        try {
+            Start-Process powershell.exe -ArgumentList ($relaunch + '-NoAdmin') -Verb RunAs -WorkingDirectory $AppRoot
+            return
+        } catch { }   # UAC declined: continue without admin rights
+    }
+    if ($needSta) {
+        if ($NoAdmin -or $needAdmin) { $relaunch += '-NoAdmin' }
+        Start-Process powershell.exe -ArgumentList $relaunch
+        return
+    }
 }
 
 #region Settings
