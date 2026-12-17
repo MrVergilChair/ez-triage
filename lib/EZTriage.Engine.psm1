@@ -5,7 +5,7 @@
 
 $script:ModuleRoot = Split-Path -Parent $PSScriptRoot
 $script:ModuleFile = $PSCommandPath
-$script:EngineVersion = '1.2.0'   # the one place the version is set
+$script:EngineVersion = '1.2.1'   # the one place the version is set
 
 #region Tool catalog
 
@@ -257,12 +257,20 @@ function Get-EztSafeSegment([string]$Seg) {
     $s
 }
 
+function ConvertTo-EztCleanPath([string]$Path) {
+    # Trims quotes and a trailing backslash, but keeps a drive root as "F:\": a bare "F:"
+    # means the current folder on that drive, not its root.
+    $p = $Path.Trim().Trim('"')
+    if ($p -match '^[A-Za-z]:\\*$') { return $p.Substring(0, 2) + '\' }
+    $p.TrimEnd('\')
+}
+
 function Open-EztEvidence {
     param(
         [Parameter(Mandatory)][string]$Path,
         [string]$ExtractTo   # where a ZIP is (or will be) extracted
     )
-    $Path = $Path.Trim().Trim('"')
+    $Path = ConvertTo-EztCleanPath $Path
     $ev = [pscustomobject]@{
         Path = $Path; Type = 'Unknown'; Description = ''; IsZip = $false; Decode = $false; TreeDecoded = $false
         ZipPath = $null; ExtractDir = $null; Extracted = $false; ZipBytes = 0
@@ -328,8 +336,19 @@ function Open-EztEvidence {
         elseif ($item.PSIsContainer -and $item.FullName -match '^[A-Za-z]:\\?$') { $ev.Type = 'Mounted drive' }
         elseif ($ev.Volumes.Count) { $ev.Type = 'Folder' }
     }
+    if ($ev.Type -eq 'Mounted drive') {
+        # Only when the drive itself is the volume (not a drive holding collections).
+        $rootIsVolume = @($ev.Volumes | Where-Object { $_.Roots -contains $ev.Root }).Count -gt 0
+        $live = $false
+        if ($rootIsVolume -or -not $ev.Volumes.Count) { $live = Add-EztLiveNtfsFiles $ev }
+        if ($live -and -not $ev.Volumes.Count) { $ev.Volumes = @(Find-EztVolumes $ev) }
+        if ($live -and -not (Test-EztElevated)) {
+            $ev.Warnings += 'MFTECmd reads $MFT and $J straight from the drive, which needs EZ Triage to run as administrator.'
+        } elseif (-not $live) {
+            $ev.Warnings += 'NTFS system files ($MFT, $J) are hidden on a mounted drive. Collect them with KAPE if MFTECmd shows not found.'
+        }
+    }
     if (-not $ev.Volumes.Count) { $ev.Warnings += 'No Windows volume found (looked for Windows, Users, $MFT folders).' }
-    if ($ev.Type -eq 'Mounted drive') { $ev.Warnings += 'NTFS system files ($MFT, $J) are usually hidden on a mounted drive. Collect them with KAPE if MFTECmd shows not found.' }
 
     $what = $ev.Type
     if ($ev.IsZip -or $ev.Extracted) { $what += ' (ZIP)' }
@@ -337,6 +356,40 @@ function Open-EztEvidence {
     $ev.Description = if ($ev.Volumes.Count) { "$what. Volumes: $vols" } else { $what }
     if ($ev.Hostname) { $ev.Description += ". Host: $($ev.Hostname)" }
     $ev
+}
+
+function Test-EztElevated {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Add-EztLiveNtfsFiles($Evidence) {
+    # A mounted NTFS volume hides its metadata files ($MFT, $LogFile, $UsnJrnl:$J...) from a
+    # folder listing, but MFTECmd reads them straight from the volume (F:\$MFT) when run as
+    # administrator. Adds them to the root listing so MFTECmd can be chosen.
+    $root = $Evidence.Root
+    try { $fmt = (New-Object IO.DriveInfo -ArgumentList $root.Path).DriveFormat } catch { return $false }
+    if ($fmt -ne 'NTFS') { return $false }
+    $drive = $root.Path.TrimEnd('\')
+    $top = Get-EztChildren $Evidence $root
+    foreach ($n in '$MFT', '$LogFile', '$Boot', '$Secure:$SDS') {
+        if ($top.ContainsKey($n)) { continue }
+        $size = 0
+        if ($n -eq '$MFT') { try { $size = (New-Object IO.FileInfo -ArgumentList ($drive + '\$MFT')).Length } catch { } }
+        $top[$n] = New-EztNode $n ($drive + '\' + $n) $false $size $n
+    }
+    $ext = $top['$Extend']
+    if (-not $ext) { $ext = New-EztNode '$Extend' ($drive + '\$Extend') $true 0 '$Extend'; $top['$Extend'] = $ext }
+    $ec = Get-EztChildren $Evidence $ext
+    # Data drives often have no USN journal. fsutil can only tell as administrator (and
+    # MFTECmd cannot read the drive without it anyway).
+    $journal = $true
+    if (Test-EztElevated) {
+        & (Join-Path $env:SystemRoot 'System32\fsutil.exe') usn queryjournal $drive 2>&1 | Out-Null
+        $journal = $LASTEXITCODE -eq 0
+    }
+    if ($journal -and -not $ec.ContainsKey('$UsnJrnl:$J')) { $ec['$UsnJrnl:$J'] = New-EztNode '$UsnJrnl:$J' ($drive + '\$Extend\$UsnJrnl:$J') $false 0 '$Extend\$UsnJrnl:$J' }
+    $true
 }
 
 function Reset-EztChildren($Evidence, $Node) {
@@ -695,7 +748,9 @@ function Find-EztVolumes($Evidence) {
         }
         if ($depth -ge 6) { continue }
         foreach ($c in $ch.Values) {
-            if ($c.IsDir -and $c.Name -notin 'results', 'System Volume Information', '$RECYCLE.BIN') { $queue.Enqueue(@($c, $depth + 1)) }
+            # Skip EZ Triage case folders (they can sit on the evidence drive): their staged
+            # copies (_work, Evidence) would show up as extra volumes.
+            if ($c.IsDir -and $c.Name -notin 'results', 'System Volume Information', '$RECYCLE.BIN' -and $c.Name -notlike '*_EZTriage') { $queue.Enqueue(@($c, $depth + 1)) }
         }
     }
     foreach ($v in $vols.Values) { if ($v.Key -match '^[A-Z]$') { $v.Label = "$($v.Key):" } }
@@ -1554,7 +1609,7 @@ function Test-EztCaseDir([string]$Dir) {
 
 function Get-EztSearchCases([string]$Path) {
     # A case folder, or a folder that holds several case folders (several collections).
-    $Path = $Path.Trim().Trim('"').TrimEnd('\')
+    $Path = ConvertTo-EztCleanPath $Path
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Container)) { return }
     if (Test-EztCaseDir $Path) { return $Path }
     Get-ChildItem -LiteralPath $Path -Directory -ErrorAction SilentlyContinue | Where-Object { Test-EztCaseDir $_.FullName } | Sort-Object Name | ForEach-Object FullName
@@ -1600,7 +1655,7 @@ function Invoke-EztSearch {
     $State.Running = $true; $State.Done = $false; $State.Phase = 'Searching'; $State.Error = $null; $State.Result = $null
     $State.BytesDone = [long]0; $State.BytesTotal = [long]0; $State.CurrentFile = ''; $State.FileIndex = 0; $State.FileCount = 0; $State.Scanner = $null
     try {
-        $Path = $Path.Trim().Trim('"').TrimEnd('\')
+        $Path = ConvertTo-EztCleanPath $Path
         if (-not $Iocs.Count) { throw 'No IOCs to search for.' }
         $cases = @(Get-EztSearchCases $Path)
         if (-not $cases.Count) { throw "No EZ Triage case folder found at $Path. Choose a case folder, or a folder that holds several case folders." }

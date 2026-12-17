@@ -215,7 +215,7 @@ Settings (tools folder, last selection, options) are saved in `%APPDATA%\EZTriag
 ## Troubleshooting
 
 - **AppCompatCacheParser says the ShimCache value is incomplete.** The SYSTEM hive was copied from a live system while Windows was rewriting that value. The rest of the hive is fine. Collect again, or use a KAPE copy.
-- **MFTECmd finds nothing on a mounted drive.** `$MFT` and `$J` are hidden on a drive mounted by Windows. Collect them with KAPE or Velociraptor first.
+- **MFTECmd on a mounted drive.** `$MFT`, `$J` and the other NTFS system files are hidden on a drive letter, so on an NTFS drive (`F:\`) EZ Triage adds them itself and MFTECmd reads them straight from the volume. That needs EZ Triage to run as administrator (right-click `Start-EZTriage.cmd`, Run as administrator). `$J` is offered only when the drive has a USN journal; data drives often have none. The case folder defaults to `Desktop\EZTriage Cases`, not the evidence drive.
 - **Disk images (E01, VHDX, VMDK)** are not read directly. Mount them first and point EZ Triage at the drive letter.
 - **".NET 10 runtime NOT found"** (or another version). Install that .NET Runtime from Microsoft, or use the EZ Tools build that matches the runtime you have.
 - **"...found, but only the ARM64 version"** (Windows on ARM). Install the x64 .NET Runtime of that version as well. It installs next to the ARM64 one, in `C:\Program Files\dotnet\x64`.

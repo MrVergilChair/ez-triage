@@ -141,6 +141,7 @@ if ($CaseDir) {
 }
 
 # Several collections: every ZIP and subfolder of a folder, or whatever a wildcard matches.
+if ($Evidence.Trim().Trim('"') -match '^[A-Za-z]:\\?$') { throw "-Evidence $Evidence is a drive. For a mounted drive use -CaseDir (one case folder), not -CaseRoot." }
 $items = if ([Management.Automation.WildcardPattern]::ContainsWildcardCharacters($Evidence)) { @(Get-Item -Path $Evidence -ErrorAction SilentlyContinue) }
 elseif (Test-Path -LiteralPath $Evidence -PathType Container) { @(Get-ChildItem -LiteralPath $Evidence -Force) }
 else { throw "-Evidence must be a folder of collections or a wildcard when -CaseRoot is used: $Evidence" }

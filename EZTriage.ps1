@@ -186,16 +186,27 @@ function Update-BatchList {
 
 #region Evidence and case folder
 
+function Get-ParentDir([string]$Path) {
+    # Parent folder, or '' for a drive root or an empty path. Split-Path in PowerShell 5.1
+    # throws on "F:" and returns '' for "F:\", which then breaks Join-Path.
+    $p = $Path.Trim().Trim('"').TrimEnd('\')
+    if (-not $p -or $p -match '^[A-Za-z]:$') { return '' }
+    try { $d = [IO.Path]::GetDirectoryName($p) } catch { return '' }
+    if ($d) { $d } else { '' }
+}
+
 function Get-DefaultCaseDir([string]$EvidencePath) {
     $p = $EvidencePath.Trim().Trim('"').TrimEnd('\')
-    $leaf = Split-Path $p -Leaf
-    if ($p -match '^[A-Za-z]:$') { $leaf = 'Drive_' + $p.Substring(0, 1) }
-    $leaf = [IO.Path]::GetFileNameWithoutExtension($leaf + '.x')
-    if ($p -like '*.zip') { $leaf = [IO.Path]::GetFileNameWithoutExtension($p) }
+    if ($p -match '^[A-Za-z]:$') { $leaf = 'Drive_' + $p.Substring(0, 1).ToUpperInvariant() }
+    elseif ($p -like '*.zip') { $leaf = [IO.Path]::GetFileNameWithoutExtension($p) }
+    else { $leaf = [IO.Path]::GetFileName($p) }
+    if (-not $leaf) { $leaf = 'Evidence' }
     $root = $S.Settings.CaseRoot
     if (-not $root -or -not (Test-Path -LiteralPath $root)) {
-        $parent = Split-Path $p
-        $root = if ($parent) { $parent } else { Join-Path ([Environment]::GetFolderPath('Desktop')) 'EZTriage Cases' }
+        # Next to the collection; for a mounted drive (no parent) on the Desktop, so the
+        # case output is never written onto the evidence drive by default.
+        $root = Get-ParentDir $p
+        if (-not $root) { $root = Join-Path ([Environment]::GetFolderPath('Desktop')) 'EZTriage Cases' }
     }
     Join-Path $root "${leaf}_EZTriage"
 }
@@ -289,7 +300,7 @@ function Set-Evidence([string]$Path, [bool]$ResetCase = $true, [string]$Display 
         if ($r.Evidence.Warnings.Count) { $text += "`n" + ($r.Evidence.Warnings -join "`n") }
         $ui.LblEvidence.Text = $text
         $ui.LblEvidence.Foreground = $(if ($r.Evidence.Volumes.Count) { $Brush.Muted } else { $Brush.Warn })
-        $S.Settings.LastEvidenceDir = Split-Path $Path
+        $S.Settings.LastEvidenceDir = Get-ParentDir $Path
         Build-LogList
         Update-All
     }.GetNewClosure()
@@ -643,8 +654,9 @@ function Show-SelectedLog([bool]$Force = $true) {
     $path = [string]$item.Tag
     if ($path -eq '*') {
         if ($S.AllLog.Length -eq 0) {
-            $caseLog = Join-Path $ui.TxtCase.Text.Trim() 'EZTriage.log'
-            if ($ui.TxtCase.Text.Trim() -and (Test-Path -LiteralPath $caseLog)) {
+            $case = $ui.TxtCase.Text.Trim().Trim('"')
+            $caseLog = if ($case) { Join-Path $case 'EZTriage.log' } else { '' }
+            if ($caseLog -and (Test-Path -LiteralPath $caseLog)) {
                 if ($Force -or $S.ViewPath -ne $caseLog) { $ui.TxtLog.Text = Read-SharedText $caseLog; $ui.TxtLog.ScrollToEnd() }
                 $S.ViewPath = $caseLog
             } else { $ui.TxtLog.Text = 'Nothing has run yet.'; $S.ViewPath = '' }
@@ -666,7 +678,11 @@ function Show-SelectedLog([bool]$Force = $true) {
 function Get-SelectedLogPath {
     $item = $ui.CmbLogView.SelectedItem
     if (-not $item) { return $null }
-    if ($item.Tag -eq '*') { $p = Join-Path $ui.TxtCase.Text.Trim() 'EZTriage.log'; if (Test-Path -LiteralPath $p) { return $p }; return $null }
+    if ($item.Tag -eq '*') {
+        $case = $ui.TxtCase.Text.Trim().Trim('"')
+        if (-not $case) { return $null }
+        $p = Join-Path $case 'EZTriage.log'; if (Test-Path -LiteralPath $p) { return $p }; return $null
+    }
     [string]$item.Tag
 }
 
@@ -1302,7 +1318,7 @@ $ui.BtnEvZip.Add_Click({
 $ui.TxtEvidence.Add_LostFocus({ $t = $ui.TxtEvidence.Text.Trim(); if (-not $S.Batch -and $t -and (-not $S.Evidence -or $S.Evidence.Path -ne $t) -and -not $S.EvidenceLoading) { Set-Evidence $t } })
 $ui.BtnCase.Add_Click({
         $title = if ($S.Batch) { 'Folder for the case folders (one per collection)' } else { 'Folder for the case folder (a <name>_EZTriage folder is made in it)' }
-        $p = Select-Folder $title $(if ($S.Batch) { $ui.TxtCase.Text } else { Split-Path $ui.TxtCase.Text })
+        $p = Select-Folder $title $(if ($S.Batch) { $ui.TxtCase.Text } else { Get-ParentDir $ui.TxtCase.Text })
         if ($p) {
             $p = $p.TrimEnd('\')
             if ($p -match '^[A-Za-z]:$') { $p += '\' }
@@ -1315,7 +1331,7 @@ $ui.BtnCase.Add_Click({
                 $ev = $ui.TxtEvidence.Text.Trim().Trim('"')
                 if ((Split-Path $p -Leaf) -like '*_EZTriage' -or (Test-EztCaseDir $p) -or -not $ev) {
                     $ui.TxtCase.Text = $p
-                    $S.Settings.CaseRoot = Split-Path $p
+                    $S.Settings.CaseRoot = Get-ParentDir $p
                 } else {
                     $ui.TxtCase.Text = Join-Path $p (Split-Path (Get-DefaultCaseDir $ev) -Leaf)
                     $S.Settings.CaseRoot = $p
