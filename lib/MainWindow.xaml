@@ -152,6 +152,9 @@
                     <RadioButton x:Name="RbIdFor508" GroupName="EvtxIds" Margin="0,2,16,2" VerticalAlignment="Center">
                       <TextBlock x:Name="LblIdFor508" Text="FOR508 event IDs"/>
                     </RadioButton>
+                    <RadioButton x:Name="RbIdWeb" GroupName="EvtxIds" Margin="0,2,16,2" VerticalAlignment="Center">
+                      <TextBlock x:Name="LblIdWeb" Text="Web server (IIS)"/>
+                    </RadioButton>
                     <RadioButton x:Name="RbIdAll" GroupName="EvtxIds" Content="All events" Margin="0,2,16,2" VerticalAlignment="Center"/>
                     <RadioButton x:Name="RbIdCustom" GroupName="EvtxIds" Content="Custom:" VerticalAlignment="Center"/>
                     <TextBox x:Name="TxtCustomIds" Width="260" Margin="6,0,0,0" FontFamily="Consolas" ToolTip="Comma separated, e.g. 4624,4625,4688"/>

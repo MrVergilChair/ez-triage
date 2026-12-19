@@ -1,0 +1,5 @@
+# Event logs the "Web server (IIS)" filter adds to the FOR508 key logs.
+# One file name per line. Lines starting with # are ignored. Edit freely.
+Microsoft-IIS-Configuration%4Operational.evtx
+Microsoft-IIS-Configuration%4Administrative.evtx
+Microsoft-Windows-IIS-Logging%4Logs.evtx

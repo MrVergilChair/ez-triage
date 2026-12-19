@@ -499,6 +499,7 @@ function Write-OptionsToUi {
     $ui.RbEvtxPick.IsChecked = $o.EvtxMode -eq 'Pick'
     $ui.RbEvtxAll.IsChecked = $o.EvtxMode -eq 'All'
     $ui.RbIdFor508.IsChecked = $o.EvtxIdMode -eq 'FOR508'
+    $ui.RbIdWeb.IsChecked = $o.EvtxIdMode -eq 'WebServer'
     $ui.RbIdAll.IsChecked = $o.EvtxIdMode -eq 'All'
     $ui.RbIdCustom.IsChecked = $o.EvtxIdMode -eq 'Custom'
     $ui.TxtCustomIds.Text = $o.EvtxCustomIds
@@ -506,6 +507,9 @@ function Write-OptionsToUi {
     $ids = (Get-EztFor508Ids) -split ','
     $ui.LblIdFor508.Text = "FOR508 event IDs ($($ids.Count))"
     $ui.RbIdFor508.ToolTip = "The $($ids.Count) event IDs from config\EventIds-FOR508.txt, the list used by Automate_EvtxECmd.ps1"
+    $web = (Get-EztWebIds) -split ','
+    $ui.LblIdWeb.Text = "Web server (IIS) ($($web.Count))"
+    $ui.RbIdWeb.ToolTip = "The FOR508 event IDs plus the IIS and ASP.NET ones in config\EventIds-WebServer.txt (ASP.NET 1309/1310/1316 ViewState and errors, w3wp.exe crashes, IIS worker process failures, IIS configuration changes). With FOR508 key logs, the IIS logs in config\EventLogs-WebServer.txt are read too."
     $S.Suspend = $false
 }
 
@@ -518,19 +522,21 @@ function Read-OptionsFromUi {
     $o.MftAllTimestamps = [bool]$ui.ChkMftAt.IsChecked
     $o.MftRecoverSlack = [bool]$ui.ChkMftRs.IsChecked
     $o.EvtxMode = if ($ui.RbEvtxAll.IsChecked) { 'All' } elseif ($ui.RbEvtxPick.IsChecked) { 'Pick' } else { 'Key' }
-    $o.EvtxIdMode = if ($ui.RbIdAll.IsChecked) { 'All' } elseif ($ui.RbIdCustom.IsChecked) { 'Custom' } else { 'FOR508' }
+    $prevIdMode = $o.EvtxIdMode
+    $o.EvtxIdMode = if ($ui.RbIdAll.IsChecked) { 'All' } elseif ($ui.RbIdCustom.IsChecked) { 'Custom' } elseif ($ui.RbIdWeb.IsChecked) { 'WebServer' } else { 'FOR508' }
     $o.EvtxCustomIds = $ui.TxtCustomIds.Text
     $o.EvtxRecover = [bool]$ui.ChkEvtxRr.IsChecked
     Update-EvtxRecover
     if ($ui.CmbBatch.SelectedItem) { $o.RecmdBatch = [string]$ui.CmbBatch.SelectedItem }
-    if ($o.EvtxMode -eq 'Key') { $o.EvtxLogs = @(Get-EztKeyLogs) }
+    if ($o.EvtxMode -eq 'Key') { $o.EvtxLogs = @(Get-EztEvtxKeyLogs $o.EvtxIdMode) }
     elseif ($o.EvtxMode -eq 'Pick') {
         # Logs ticked earlier that have no row right now (not in this evidence) stay ticked.
         $ticked = @($S.LogRows.Keys | Where-Object { $S.LogRows[$_].IsChecked })
         $kept = @(@($o.EvtxLogs) | Where-Object { $_ -and -not $S.LogRows.ContainsKey($_) })
         $o.EvtxLogs = @($ticked + $kept | Select-Object -Unique)
     }
-    Update-LogChecks
+    # Web server adds the IIS logs to the key logs, so the list is rebuilt when that changes.
+    if (($prevIdMode -eq 'WebServer') -ne ($o.EvtxIdMode -eq 'WebServer')) { Build-LogList } else { Update-LogChecks }
     Update-All
 }
 
@@ -553,7 +559,7 @@ function Update-EvtxRecover([switch]$ToolsChanged) {
 function Build-LogList {
     $ui.PnlLogList.Children.Clear()
     $S.LogRows = @{}
-    $key = @(Get-EztKeyLogs)
+    $key = @(Get-EztEvtxKeyLogs $S.Options.EvtxIdMode)
     $present = @{}; foreach ($l in $S.EvidenceLogs) { $present[$l] = $true }
     # Key logs first, then the logs in the evidence and any others ticked earlier.
     $names = @($key) + @(@($S.EvidenceLogs) + @($S.Options.EvtxLogs) | Where-Object { $_ -and $key -notcontains $_ } | Sort-Object -Unique)
@@ -563,7 +569,8 @@ function Build-LogList {
         $tb = New-Object Windows.Controls.TextBlock
         $tb.Inlines.Add((New-Object Windows.Documents.Run -ArgumentList $n))
         if ($key -contains $n) {
-            $tag = if (-not $S.Evidence -or $present[$n]) { '  key log' } else { '  key log, not in evidence' }
+            $kind = if (@(Get-EztKeyLogs) -contains $n) { 'key log' } else { 'web server log' }
+            $tag = if (-not $S.Evidence -or $present[$n]) { "  $kind" } else { "  $kind, not in evidence" }
             $r = New-Object Windows.Documents.Run -ArgumentList $tag
             $r.Foreground = $(if (-not $S.Evidence -or $present[$n]) { $Brush.Muted } else { $Brush.Faint })
             $tb.Inlines.Add($r)
@@ -593,6 +600,10 @@ function Update-LogChecks {
     else {
         $found = @($sel | Where-Object { $S.EvidenceLogs -contains $_ }).Count
         $ui.LblEvtxCount.Text = if ($S.Evidence) { "$found of $($sel.Count) ticked logs are in the evidence" } else { "$($sel.Count) ticked" }
+    }
+    # Keep the EvtxECmd row in the tool list in step (it was worked out when the evidence was read).
+    if ($S.Evidence -and $S.Avail -and $S.Avail['EvtxECmd']) {
+        $S.Avail['EvtxECmd'] = if ($all) { "$($S.EvidenceLogs.Count) logs" } else { "$found of $($sel.Count) logs" }
     }
 }
 
@@ -1365,7 +1376,7 @@ foreach ($tb in 'TxtTools', 'TxtEvidence', 'TxtCase') {
     $ui[$tb].Add_KeyDown({ param($src, $evt) if ($evt.Key -eq 'Return') { [void]$src.MoveFocus((New-Object Windows.Input.TraversalRequest 'Next')) } })
 }
 
-foreach ($c in 'ChkMftMFT', 'ChkMftJ', 'ChkMftLogFile', 'ChkMftBoot', 'ChkMftSDS', 'ChkMftAt', 'ChkMftRs', 'RbEvtxKey', 'RbEvtxPick', 'RbEvtxAll', 'RbIdFor508', 'RbIdAll', 'RbIdCustom', 'ChkEvtxRr') {
+foreach ($c in 'ChkMftMFT', 'ChkMftJ', 'ChkMftLogFile', 'ChkMftBoot', 'ChkMftSDS', 'ChkMftAt', 'ChkMftRs', 'RbEvtxKey', 'RbEvtxPick', 'RbEvtxAll', 'RbIdFor508', 'RbIdWeb', 'RbIdAll', 'RbIdCustom', 'ChkEvtxRr') {
     $ui[$c].Add_Click({ Read-OptionsFromUi })
 }
 $ui.TxtCustomIds.Add_TextChanged({ if (-not $S.Suspend) { if (-not $ui.RbIdCustom.IsChecked -and $ui.TxtCustomIds.IsFocused) { $ui.RbIdCustom.IsChecked = $true }; Read-OptionsFromUi } })

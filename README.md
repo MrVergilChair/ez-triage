@@ -29,7 +29,7 @@ A small Windows tool that runs [Eric Zimmerman's forensic tools](https://ericzim
 1. Download the ZIP of the latest release from the [Releases page](https://github.com/MrVergilChair/ez-triage/releases) (for example `EZTriage-1.2.0.zip`). A release is a fixed, tested version, so every case runs the same code.
 2. Check it against the SHA-256 in the release notes before you use it:
    ```powershell
-   (Get-FileHash .\EZTriage-1.2.2.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\EZTriage-1.3.0.zip -Algorithm SHA256).Hash
    ```
    Do not use the ZIP if the hash differs.
 3. Right-click the ZIP, choose **Properties**, tick **Unblock**, then extract it. This stops Windows warning about every file.
@@ -72,7 +72,7 @@ RecentFileCacheParser (Windows 7) and SumECmd (Windows Server) are available but
 ### Tool options
 
 - **MFTECmd:** choose any of `$MFT`, `$J`, `$LogFile`, `$Boot` and `$SDS` separately (only `$MFT` by default), plus all timestamps (`--at`) and slack recovery (`--rs`). `$J` is parsed with the `$MFT` so paths are complete.
-- **EvtxECmd:** parse the FOR508 key logs (default), only the logs you tick, or every log. Filter by the 108 FOR508 event IDs (default), all events, or your own list. Selected logs are copied to a staging folder first, the same approach as Mark Hallman's `Automate_EvtxECmd.ps1`, so the tool does not run for an hour. **Recover records** (`--rr`, off by default) also brings back records left in chunk slack and in chunks emptied when a log was cleared, so a cleared Security log can often still give you its old logons. They come after the live records, marked in a `Recovered` column (`Slack` or `ClearedChunk`). It needs a recent EvtxECmd (2026.11 has it); with an older one the box is unticked and says to update EZ Tools.
+- **EvtxECmd:** parse the FOR508 key logs (default), only the logs you tick, or every log. Filter by the 108 FOR508 event IDs (default), **Web server (IIS)**, all events, or your own list. **Web server (IIS)** adds the IIS and ASP.NET events to the FOR508 IDs (ASP.NET 1309/1310/1316, including failed ViewState checks; 1026, a crashing `w3wp.exe`; WAS 5002/5009/5010/5011/5013, worker process failures; 29, IIS configuration changes) and, with FOR508 key logs, also reads the IIS configuration and logging event logs. Both lists are in `config\EventIds-WebServer.txt` and `config\EventLogs-WebServer.txt`; edit them freely. Selected logs are copied to a staging folder first, the same approach as Mark Hallman's `Automate_EvtxECmd.ps1`, so the tool does not run for an hour. **Recover records** (`--rr`, off by default) also brings back records left in chunk slack and in chunks emptied when a log was cleared, so a cleared Security log can often still give you its old logons. They come after the live records, marked in a `Recovered` column (`Slack` or `ClearedChunk`). It needs a recent EvtxECmd (2026.11 has it); with an older one the box is unticked and says to update EZ Tools.
 - **RECmd:** choose any batch file from RECmd's `BatchExamples` folder (`DFIRBatch.reb` by default, `Kroll_Batch.reb` for a smaller subset of the same categories) or your own `.reb`. The result is named after the batch file, for example `RECmd_DFIRBatch.csv`.
 - Every other tool finds its input automatically. User-based tools always process **all** user profiles.
 
@@ -176,7 +176,7 @@ Heavy tools (MFTECmd, EvtxECmd, RECmd) run one at a time, starting with the larg
 .\Invoke-EZTriage.ps1 -ToolsPath C:\Tools\net -Evidence F:\ -CaseDir D:\Cases\Host1 -Tools MFTECmd -MftFiles MFT,J -PlanOnly
 ```
 
-Other parameters: `-EvtxMode Key|All`, `-EvtxCustomIds 4624,4625`, `-EvtxRecover` (EvtxECmd `--rr`), `-RecmdBatch Kroll_Batch.reb`, `-IfAlreadyRan Skip|NewFolder|Overwrite`, `-LightSlots 1-8`. `-PlanOnly` prints the commands without running anything.
+Other parameters: `-EvtxMode Key|All`, `-EvtxCustomIds 4624,4625`, `-EvtxRecover` (EvtxECmd `--rr`), `-RecmdBatch Kroll_Batch.reb`, `-EvtxIdMode WebServer`, `-IfAlreadyRan Skip|NewFolder|Overwrite`, `-LightSlots 1-8`. `-PlanOnly` prints the commands without running anything.
 
 ### Several collections
 

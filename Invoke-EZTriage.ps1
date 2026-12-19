@@ -30,7 +30,7 @@ param(
     [string[]]$Tools,
     [string[]]$MftFiles = @('MFT'),   # any of MFT, J, LogFile, Boot, SDS
     [ValidateSet('Key', 'All')][string]$EvtxMode = 'Key',
-    [ValidateSet('FOR508', 'All', 'Custom')][string]$EvtxIdMode = 'FOR508',
+    [ValidateSet('FOR508', 'WebServer', 'All', 'Custom')][string]$EvtxIdMode = 'FOR508',
     [string]$EvtxCustomIds = '',
     [switch]$EvtxRecover,           # EvtxECmd --rr: also recover records from chunk slack and cleared chunks
     [string]$RecmdBatch = 'DFIRBatch.reb',

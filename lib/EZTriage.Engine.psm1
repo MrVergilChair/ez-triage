@@ -5,7 +5,7 @@
 
 $script:ModuleRoot = Split-Path -Parent $PSScriptRoot
 $script:ModuleFile = $PSCommandPath
-$script:EngineVersion = '1.2.2'   # the one place the version is set
+$script:EngineVersion = '1.3.0'   # the one place the version is set
 
 #region Tool catalog
 
@@ -64,7 +64,7 @@ function Get-EztDefaultOptions {
         MftRecoverSlack  = $false
         EvtxMode       = 'Key'           # Key | Pick | All
         EvtxLogs       = @(Get-EztKeyLogs)
-        EvtxIdMode     = 'FOR508'        # FOR508 | All | Custom
+        EvtxIdMode     = 'FOR508'        # FOR508 | WebServer | All | Custom
         EvtxCustomIds  = ''
         EvtxRecover    = $false          # EvtxECmd --rr: records in chunk slack and cleared chunks
         RecmdBatch     = 'DFIRBatch.reb'   # same author and categories as Kroll_Batch, ~60% more keys
@@ -81,6 +81,18 @@ function Get-EztKeyLogs { Read-EztListFile (Join-Path $script:ModuleRoot 'config
 function Get-EztFor508Ids {
     $ids = (Read-EztListFile (Join-Path $script:ModuleRoot 'config\EventIds-FOR508.txt')) -join ','
     ConvertTo-EztIdList $ids
+}
+
+# "Web server (IIS)": the FOR508 IDs and key logs plus the IIS / ASP.NET ones.
+function Get-EztWebLogs { Read-EztListFile (Join-Path $script:ModuleRoot 'config\EventLogs-WebServer.txt') }
+function Get-EztWebIds {
+    $web = (Read-EztListFile (Join-Path $script:ModuleRoot 'config\EventIds-WebServer.txt')) -join ','
+    ConvertTo-EztIdList ((Get-EztFor508Ids) + ',' + $web)
+}
+function Get-EztEvtxKeyLogs([string]$IdMode) {
+    $logs = @(Get-EztKeyLogs)
+    if ($IdMode -eq 'WebServer') { $logs = @($logs + @(Get-EztWebLogs) | Select-Object -Unique) }
+    $logs
 }
 
 function ConvertTo-EztIdList([string]$Text) {
@@ -909,7 +921,7 @@ function Get-EztToolInputs {
             $logsDir = Resolve-EztFirst $Evidence $Volume @('Windows\System32\winevt\Logs', 'Windows\System32\winevt\logs')
             if ($logsDir) {
                 $all = @((Get-EztChildren $Evidence $logsDir).Values | Where-Object { $_.Name -like '*.evtx' })
-                $ids = switch ($Options.EvtxIdMode) { 'FOR508' { Get-EztFor508Ids } 'Custom' { ConvertTo-EztIdList $Options.EvtxCustomIds } default { '' } }
+                $ids = switch ($Options.EvtxIdMode) { 'FOR508' { Get-EztFor508Ids } 'WebServer' { Get-EztWebIds } 'Custom' { ConvertTo-EztIdList $Options.EvtxCustomIds } default { '' } }
                 $a = @('-d', '{SRC}', '--csv', '{OUT}', '--csvf', "${p}EvtxECmd_Output.csv")
                 if ($ids) { $a += @('--inc', $ids) }
                 if ($Options.EvtxRecover) { $a += '--rr' }
@@ -920,6 +932,7 @@ function Get-EztToolInputs {
                     $found = "$($all.Count) logs"
                 } else {
                     $want = @($Options.EvtxLogs)
+                    if ($Options.EvtxMode -eq 'Key') { $want = @($want + @(Get-EztEvtxKeyLogs $Options.EvtxIdMode) | Select-Object -Unique) }
                     $pick = @($all | Where-Object { $want -contains $_.Name })
                     if ($pick.Count) {
                         $w = [long]0; foreach ($x in $pick) { $w += $x.Size }

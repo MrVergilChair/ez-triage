@@ -1,0 +1,12 @@
+# Event IDs the "Web server (IIS)" filter adds to the FOR508 event IDs.
+# Comma or newline separated. Lines starting with # are ignored. Edit freely.
+# EvtxECmd matches IDs in every selected log whatever the source, so 1026 also brings in
+#   unrelated events that share the number (TPM-WMI uses it too). Filter on Provider in the CSV.
+# Application log, ASP.NET: 1309 unhandled exception (event code 3005), 1310 configuration error,
+#   1316 ViewState verification failed (event code 4009). .NET Runtime: 1026 unhandled exception
+#   (a crashing w3wp.exe).
+# System log, WAS: 5002 application pool disabled after repeated failures, 5009 worker process
+#   terminated unexpectedly, 5010 failed to respond to a ping, 5011 fatal communication error,
+#   5013 exceeded time limits during shutdown.
+# Microsoft-IIS-Configuration/Operational: 29 configuration change committed (log is off by default).
+1026,1309,1310,1316,5002,5009,5010,5011,5013,29
